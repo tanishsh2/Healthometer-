@@ -1,0 +1,43 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Unzip the newest app zip
+        run: |
+          if [ -z "$(find . -name package.json -not -path '*/node_modules/*' | head -1)" ]; then
+            Z=$(find . -name 'healthometer*.zip' -printf '%f|%p\n' | sort -V | tail -1 | cut -d'|' -f2)
+            echo "Zip found: $Z"
+            mkdir -p app
+            unzip -o "$Z" -d app
+          fi
+      - name: Build the app
+        run: |
+          D=$(dirname "$(find . -name package.json -not -path '*/node_modules/*' | head -1)")
+          echo "App folder: $D"
+          cd "$D"
+          npm install
+          npm run build
+          npx cap add android
+          npx cap sync android
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />\n    <application#' $M
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: healthometer-apk
+          path: "**/app-debug.apk"
